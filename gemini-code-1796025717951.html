@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>台幣外幣換算器</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2830/2830284.png">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+      --success: #22c55e;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+    }
+    .container { width: 100%; max-width: 420px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .status-badge {
+      font-size: 0.75rem; padding: 4px 10px; border-radius: 999px;
+      background: rgba(34, 197, 94, 0.15); color: var(--success); border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+    .status-badge.offline {
+      background: rgba(245, 158, 11, 0.15); color: var(--warning); border-color: rgba(245, 158, 11, 0.3);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px; margin-bottom: 14px;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; }
+    .input-row { display: flex; gap: 10px; align-items: center; }
+    select, input[type="number"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; font-size: 1.1rem; outline: none;
+    }
+    select { width: 38%; font-weight: 600; }
+    input[type="number"] { width: 62%; text-align: right; font-weight: 700; font-size: 1.35rem; }
+    input[type="number"]:focus, select:focus { border-color: var(--accent); }
+    .full-input { width: 100% !important; }
+    .quick-currencies { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    .chip {
+      background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer;
+    }
+    .chip.active { background: var(--accent); color: #0f172a; font-weight: 700; border-color: var(--accent); }
+    .fee-row { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+    .fee-options { display: flex; gap: 6px; }
+    .fee-btn {
+      background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 10px; font-size: 0.8rem; cursor: pointer;
+    }
+    .fee-btn.active { border-color: var(--accent); color: var(--accent); }
+    .rate-info { font-size: 0.82rem; color: var(--muted); text-align: center; margin-top: 12px; line-height: 1.5; }
+    .refresh-btn {
+      width: 100%; background: var(--accent); color: #0f172a; border: none;
+      border-radius: 12px; padding: 14px; font-size: 1rem; font-weight: 700;
+      cursor: pointer; margin-top: 8px;
+    }
+    .refresh-btn:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>💱 隨身匯率計算機</h1>
+      <span id="netStatus" class="status-badge">連線中...</span>
+    </header>
+
+    <!-- 外幣輸入區 -->
+    <div class="card">
+      <label>外幣金額（可切換常用幣別）</label>
+      <div class="input-row">
+        <select id="currencySelect"></select>
+        <input type="number" id="foreignInput" inputmode="decimal" placeholder="0">
+      </div>
+      <div class="quick-currencies" id="quickChips"></div>
+    </div>
+
+    <!-- 台幣輸入區 -->
+    <div class="card">
+      <label>新台幣 (TWD) 換算結果</label>
+      <div class="input-row">
+        <input type="number" id="twdInput" class="full-input" inputmode="decimal" placeholder="0">
+      </div>
+    </div>
+
+    <!-- 手續費 / 匯差加成設定 -->
+    <div class="card">
+      <div class="fee-row">
+        <label style="margin:0;">刷卡手續費 / 匯差加成</label>
+        <div class="fee-options" id="feeOptions">
+          <button class="fee-btn" data-fee="0">0% (即期)</button>
+          <button class="fee-btn" data-fee="1.5">1.5% (刷卡)</button>
+          <button class="fee-btn" data-fee="2.0">2.0% (加緩衝)</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="refresh-btn" id="refreshBtn">🔄 立即更新最新匯率</button>
+    <div class="rate-info" id="rateInfo">正在讀取匯率資料...</div>
+  </div>
+
+  <script>
+    const POPULAR = ['JPY', 'USD', 'KRW', 'EUR', 'HKD', 'THB', 'CNY'];
+    const NAMES = {
+      JPY: '🇯🇵 日圓 JPY', USD: '🇺🇸 美元 USD', KRW: '🇰🇷 韓元 KRW',
+      EUR: '🇪🇺 歐元 EUR', HKD: '🇭🇰 港幣 HKD', THB: '🇹🇭 泰銖 THB',
+      CNY: '🇨🇳 人民幣 CNY', GBP: '🇬🇧 英鎊 GBP', AUD: '🇦🇺 澳幣 AUD',
+      CAD: '🇨🇦 加幣 CAD', SGD: '🇸🇬 新幣 SGD', VND: '🇻🇳 越南盾 VND'
+    };
+
+    // 內建備援匯率（首次完全無網路時保底使用）
+    const FALLBACK_RATES = {
+      TWD: 1, JPY: 4.75, USD: 0.031, KRW: 42.5, EUR: 0.029,
+      HKD: 0.24, THB: 1.08, CNY: 0.22, GBP: 0.024, AUD: 0.047, CAD: 0.043, SGD: 0.041, VND: 785
+    };
+
+    let rates = JSON.parse(localStorage.getItem('cached_rates')) || FALLBACK_RATES;
+    let lastUpdate = localStorage.getItem('cached_time') || '內建預設匯率';
+    let selectedCurrency = new URLSearchParams(window.location.search).get('to')?.toUpperCase()
+                           || localStorage.getItem('pref_currency') || 'JPY';
+    let feePercent = parseFloat(localStorage.getItem('pref_fee')) || 1.5;
+    let lastEdited = 'foreign';
+
+    const currencySelect = document.getElementById('currencySelect');
+    const foreignInput = document.getElementById('foreignInput');
+    const twdInput = document.getElementById('twdInput');
+    const rateInfo = document.getElementById('rateInfo');
+    const netStatus = document.getElementById('netStatus');
+
+    function initUI() {
+      // 填入下拉選單
+      const allCodes = Array.from(new Set([...Object.keys(NAMES), ...Object.keys(rates)])).filter(c => c !== 'TWD');
+      currencySelect.innerHTML = allCodes.map(code =>
+        `<option value="${code}">${NAMES[code] || code}</option>`
+      ).join('');
+      currencySelect.value = rates[selectedCurrency] ? selectedCurrency : 'JPY';
+
+      // 填入快速按鈕
+      const quickChips = document.getElementById('quickChips');
+      quickChips.innerHTML = POPULAR.map(code =>
+        `<button class="chip ${code === currencySelect.value ? 'active' : ''}" data-code="${code}">${code}</button>`
+      ).join('');
+
+      document.querySelectorAll('.chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedCurrency = btn.dataset.code;
+          currencySelect.value = selectedCurrency;
+          localStorage.setItem('pref_currency', selectedCurrency);
+          updateChips();
+          recalculate();
+        });
+      });
+
+      // 手續費按鈕狀態
+      updateFeeButtons();
+      document.querySelectorAll('.fee-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          feePercent = parseFloat(btn.dataset.fee);
+          localStorage.setItem('pref_fee', feePercent);
+          updateFeeButtons();
+          recalculate();
+        });
+      });
+    }
+
+    function updateChips() {
+      document.querySelectorAll('.chip').forEach(b => {
+        b.classList.toggle('active', b.dataset.code === currencySelect.value);
+      });
+    }
+
+    function updateFeeButtons() {
+      document.querySelectorAll('.fee-btn').forEach(b => {
+        b.classList.toggle('active', parseFloat(b.dataset.fee) === feePercent);
+      });
+    }
+
+    function recalculate() {
+      const code = currencySelect.value;
+      const rate = rates[code];
+      if (!rate) return;
+      const multiplier = 1 + (feePercent / 100);
+
+      if (lastEdited === 'foreign') {
+        const fVal = parseFloat(foreignInput.value);
+        twdInput.value = isNaN(fVal) ? '' : ((fVal / rate) * multiplier).toFixed(1);
+      } else {
+        const tVal = parseFloat(twdInput.value);
+        foreignInput.value = isNaN(tVal) ? '' : ((tVal / multiplier) * rate).toFixed(2);
+      }
+
+      const oneForeignToTwd = (1 / rate) * multiplier;
+      rateInfo.innerHTML = `參考匯率：1 ${code} ≈ <strong>${oneForeignToTwd.toFixed(4)}</strong> TWD（含 ${feePercent}% 加成）<br>資料時間：${lastUpdate}`;
+    }
+
+    async function fetchRates() {
+      netStatus.textContent = '更新中...';
+      try {
+        const res = await fetch('https://open.er-api.com/v6/latest/TWD');
+        const data = await res.json();
+        if (data && data.rates) {
+          rates = data.rates;
+          lastUpdate = new Date().toLocaleString('zh-TW', { hour12: false });
+          localStorage.setItem('cached_rates', JSON.stringify(rates));
+          localStorage.setItem('cached_time', lastUpdate);
+          netStatus.textContent = '● 線上最新匯率';
+          netStatus.classList.remove('offline');
+          recalculate();
+        }
+      } catch (err) {
+        netStatus.textContent = '● 離線快取模式';
+        netStatus.classList.add('offline');
+        recalculate();
+      }
+    }
+
+    currencySelect.addEventListener('change', () => {
+      selectedCurrency = currencySelect.value;
+      localStorage.setItem('pref_currency', selectedCurrency);
+      updateChips();
+      recalculate();
+    });
+
+    foreignInput.addEventListener('input', () => { lastEdited = 'foreign'; recalculate(); });
+    twdInput.addEventListener('input', () => { lastEdited = 'twd'; recalculate(); });
+    document.getElementById('refreshBtn').addEventListener('click', fetchRates);
+
+    // 註冊 Service Worker 實現 PWA 離線開啟網頁
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+
+    initUI();
+    recalculate();
+    fetchRates();
+  </script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+twd-converter/
+├── index.html      （網頁介面與計算邏輯）
+├── manifest.json   （手機主畫面 App 設定檔）
+└── sw.js           （Service Worker 離線快取核心）
